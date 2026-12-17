@@ -1,0 +1,49 @@
+# Local environment. Every credential here is fictitious.
+services:
+  api:
+    build: .
+    ports:
+      - '${API_PORT:-3000}:3000'
+    environment:
+      DATABASE_URL: postgres://tracking:tracking@db:5432/tracking
+      WEBHOOK_SIGNING_KEY: ${WEBHOOK_SIGNING_KEY:-local-development-key-do-not-use-in-production}
+      # The test webhook lives in Docker's private network.
+      ALLOW_PRIVATE_WEBHOOKS: 'true'
+      RETRY_BASE_DELAY_MS: ${RETRY_BASE_DELAY_MS:-5000}
+    depends_on:
+      db:
+        condition: service_healthy
+    healthcheck:
+      test: ['CMD', 'wget', '-qO-', 'http://127.0.0.1:3000/health']
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    restart: unless-stopped
+
+  db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: tracking
+      POSTGRES_PASSWORD: tracking
+      POSTGRES_DB: tracking
+    volumes:
+      - db-data:/var/lib/postgresql/data
+    healthcheck:
+      # Over TCP: the temporary server used during initialization only has a socket.
+      test: ['CMD-SHELL', 'pg_isready -h 127.0.0.1 -U tracking -d tracking']
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  webhook-mock:
+    image: node:22-alpine
+    command: ['node', '/app/server.js']
+    environment:
+      # Use 500 to simulate a failing client, or 0 to never answer.
+      RESPONSE_STATUS: ${WEBHOOK_MOCK_STATUS:-200}
+    volumes:
+      - ./webhook-mock:/app:ro
+    init: true
+
+volumes:
+  db-data:
