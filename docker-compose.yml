@@ -22,6 +22,9 @@ services:
 
   db:
     image: postgres:17-alpine
+    ports:
+      # Only reachable from this machine, to inspect the data with a SQL client.
+      - '127.0.0.1:${DB_PORT:-5433}:5432'
     environment:
       POSTGRES_USER: tracking
       POSTGRES_PASSWORD: tracking

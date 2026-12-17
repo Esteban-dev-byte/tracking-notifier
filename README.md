@@ -16,6 +16,16 @@ Levanta la API en `http://localhost:3000`, la base de datos y un webhook de prue
 
 No hace falta configurar nada. Para cambiar algún valor, copia `.env.example` a `.env`.
 
+### Ver la base de datos
+
+Conéctate con DBeaver, pgAdmin u otro cliente SQL. Los datos son ficticios y el puerto solo es accesible desde tu máquina:
+
+| Host | Puerto | Base de datos | Usuario | Contraseña |
+|---|---|---|---|---|
+| `localhost` | `5433` | `tracking` | `tracking` | `tracking` |
+
+O sin instalar nada: `docker compose exec db psql -U tracking -d tracking`.
+
 ## Cómo probarlo
 
 ### Pruebas automáticas
