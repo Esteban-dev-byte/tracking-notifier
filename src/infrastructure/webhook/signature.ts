@@ -11,3 +11,7 @@ export class DerivedWebhookSecrets implements WebhookSecrets {
     return hmac(this.masterKey, `webhook:${tenantId}`);
   }
 }
+
+/** The timestamp is signed too, so that clients can reject old replays. */
+export const sign = (secret: string, timestamp: string, body: string): string =>
+  `sha256=${hmac(secret, `${timestamp}.${body}`)}`;

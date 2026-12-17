@@ -1,7 +1,8 @@
 import { DynamicModule, Module, OnApplicationShutdown } from '@nestjs/common';
-import { LoggerModule } from 'nestjs-pino';
+import { LoggerModule, PinoLogger } from 'nestjs-pino';
 import { Pool } from 'pg';
 import { ConfigureWebhook } from './application/use-cases/configure-webhook';
+import { DispatchNotifications } from './application/use-cases/dispatch-notifications';
 import { GetShipmentHistory } from './application/use-cases/get-shipment-history';
 import { ListNotifications } from './application/use-cases/list-notifications';
 import { RegisterEvent } from './application/use-cases/register-event';
@@ -11,11 +12,14 @@ import { HealthController } from './infrastructure/http/health.controller';
 import { NotificationsController } from './infrastructure/http/notifications.controller';
 import { ShipmentsController } from './infrastructure/http/shipments.controller';
 import { PostgresEventRepository } from './infrastructure/postgres/postgres-event.repository';
+import { PostgresNotificationQueue } from './infrastructure/postgres/postgres-notification-queue';
 import { PostgresNotificationReader } from './infrastructure/postgres/postgres-notification-reader';
 import { PostgresShipmentRepository } from './infrastructure/postgres/postgres-shipment.repository';
 import { PostgresUnitOfWork } from './infrastructure/postgres/postgres-unit-of-work';
 import { PostgresWebhookRepository } from './infrastructure/postgres/postgres-webhook.repository';
+import { HttpWebhookClient } from './infrastructure/webhook/http-webhook-client';
 import { DerivedWebhookSecrets } from './infrastructure/webhook/signature';
+import { NotificationWorker } from './infrastructure/worker/notification-worker';
 
 /** Composition root: the only place that connects ports to their adapters. */
 @Module({})
@@ -53,6 +57,21 @@ export class AppModule implements OnApplicationShutdown {
         {
           provide: ListNotifications,
           useValue: new ListNotifications(new PostgresNotificationReader(pool)),
+        },
+        {
+          provide: NotificationWorker,
+          inject: [PinoLogger],
+          useFactory: (logger: PinoLogger) =>
+            new NotificationWorker(
+              new DispatchNotifications(
+                new PostgresNotificationQueue(pool),
+                new HttpWebhookClient(secrets),
+                logger,
+                config.retryBaseDelayMs,
+              ),
+              logger,
+              config.pollIntervalMs,
+            ),
         },
       ],
     };
