@@ -19,8 +19,12 @@ export async function startTestDatabase(): Promise<TestDatabase> {
   return {
     pool,
     url,
+    // DELETE instead of TRUNCATE: TRUNCATE locks whole tables and can deadlock
+    // with the notification worker, which keeps running between tests.
     clear: async () => {
-      await pool.query('TRUNCATE shipments, shipment_events, webhooks, notifications CASCADE');
+      await pool.query(
+        'DELETE FROM notifications; DELETE FROM shipment_events; DELETE FROM shipments; DELETE FROM webhooks',
+      );
     },
     stop: async () => {
       await pool.end();
