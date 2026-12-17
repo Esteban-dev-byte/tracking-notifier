@@ -9,8 +9,12 @@ import { RegisterEvent } from './application/use-cases/register-event';
 import { AppConfig } from './infrastructure/config/app-config';
 import { loggingOptions } from './infrastructure/config/logging';
 import { HealthController } from './infrastructure/http/health.controller';
+import { MetricsController } from './infrastructure/http/metrics.controller';
 import { NotificationsController } from './infrastructure/http/notifications.controller';
 import { ShipmentsController } from './infrastructure/http/shipments.controller';
+import { AppMetrics } from './infrastructure/metrics/app-metrics';
+import { MeteredWebhookClient } from './infrastructure/metrics/metered-webhook-client';
+import { countUnsentNotifications } from './infrastructure/postgres/count-unsent-notifications';
 import { PostgresEventRepository } from './infrastructure/postgres/postgres-event.repository';
 import { PostgresNotificationQueue } from './infrastructure/postgres/postgres-notification-queue';
 import { PostgresNotificationReader } from './infrastructure/postgres/postgres-notification-reader';
@@ -28,13 +32,20 @@ export class AppModule implements OnApplicationShutdown {
 
   static create(config: AppConfig, pool: Pool): DynamicModule {
     const secrets = new DerivedWebhookSecrets(config.signingKey);
+    const metrics = new AppMetrics(() => countUnsentNotifications(pool));
 
     return {
       module: AppModule,
       imports: [LoggerModule.forRoot(loggingOptions(config.logLevel))],
-      controllers: [ShipmentsController, NotificationsController, HealthController],
+      controllers: [
+        ShipmentsController,
+        NotificationsController,
+        HealthController,
+        MetricsController,
+      ],
       providers: [
         { provide: Pool, useValue: pool },
+        { provide: AppMetrics, useValue: metrics },
         {
           provide: RegisterEvent,
           useValue: new RegisterEvent(new PostgresUnitOfWork(pool), { now: () => new Date() }),
@@ -65,7 +76,7 @@ export class AppModule implements OnApplicationShutdown {
             new NotificationWorker(
               new DispatchNotifications(
                 new PostgresNotificationQueue(pool),
-                new HttpWebhookClient(secrets),
+                new MeteredWebhookClient(new HttpWebhookClient(secrets), metrics.deliveryDuration),
                 logger,
                 config.retryBaseDelayMs,
               ),

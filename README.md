@@ -76,6 +76,7 @@ Todas las rutas `/v1` exigen la cabecera `X-Tenant-Id`.
 | `PUT /v1/webhook` | Configura la URL y devuelve el secreto de firma | 200, 400 |
 | `GET /v1/notifications?status=FAILED` | Consulta notificaciones | 200, 400 |
 | `GET /health` | Estado del servicio y la base | 200, 503 |
+| `GET /metrics` | Métricas en formato Prometheus | 200 |
 
 Todos los errores usan el mismo formato:
 
@@ -87,6 +88,15 @@ Todos los errores usan el mismo formato:
 
 Cada notificación incluye `X-Timestamp` y `X-Signature`. El cliente calcula el HMAC-SHA256 de `<X-Timestamp>.<cuerpo sin modificar>` con su secreto, le antepone `sha256=` y lo compara con `X-Signature`. Conviene rechazar marcas de tiempo antiguas.
 
+### Métricas
+
+Se generan con OpenTelemetry:
+
+- `webhook_delivery_duration_seconds`: duración y cantidad de envíos, por resultado (`success` o `failure`).
+- `notifications_unsent`: notificaciones pendientes (`PENDING`) y fallidas definitivamente (`FAILED`).
+
+No se separan por tenant para no multiplicar las series. En producción, `/metrics` no debería publicarse a través del API Gateway.
+
 ## Arquitectura
 
 ```
@@ -95,7 +105,7 @@ src/
   application/
     ports/         Interfaces que la aplicación necesita
     use-cases/     Un caso de uso por clase
-  infrastructure/  Adaptadores: HTTP, PostgreSQL, webhook, worker y configuración
+  infrastructure/  Adaptadores: HTTP, PostgreSQL, webhook, worker, métricas y configuración
   app.module.ts    Único lugar que conecta puertos con adaptadores
 ```
 
@@ -133,7 +143,7 @@ Las dependencias apuntan hacia el dominio. ESLint lo hace cumplir: `domain` y `a
 ## Qué haría con más tiempo
 
 1. Endpoint para reenviar una notificación fallida.
-2. Métricas y trazas con OpenTelemetry: pendientes, fallidas y latencia por tenant.
+2. Trazas distribuidas, y alertas cuando crezcan las notificaciones pendientes o fallidas.
 3. Límite de envíos simultáneos por tenant, y pausa automática a los que fallan de forma continua.
 4. Validar la IP resuelta al enviar y exigir HTTPS en producción.
 5. Rotación del secreto por tenant, con un período en que ambos sean válidos.

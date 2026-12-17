@@ -163,6 +163,20 @@ describe('notifying the client', () => {
   });
 });
 
+it('exposes delivery and failure metrics', async () => {
+  respond = (res) => res.writeHead(500).end();
+  await configureWebhook();
+  await postEvent().expect(201);
+  await waitForNotification('FAILED');
+
+  const { text } = await request(app.getHttpServer()).get('/metrics').expect(200);
+
+  expect(text).toMatch(/notifications_unsent\{[^}]*status="FAILED"[^}]*\} 1\b/);
+  expect(text).toMatch(/notifications_unsent\{[^}]*status="PENDING"[^}]*\} 0\b/);
+  expect(text).toMatch(/webhook_delivery_duration_seconds_count\{[^}]*outcome="failure"/);
+  expect(text).not.toContain('acme');
+});
+
 describe('HttpWebhookClient', () => {
   const client = new HttpWebhookClient({ secretFor: () => 'secret' }, 100);
   const event: ShipmentEvent = {

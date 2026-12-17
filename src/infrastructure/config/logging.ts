@@ -2,6 +2,8 @@ import { randomUUID } from 'node:crypto';
 import { IncomingMessage, ServerResponse } from 'node:http';
 import { Params } from 'nestjs-pino';
 
+/** Polled every few seconds by other systems: logging them would only add noise. */
+const UNLOGGED_PATHS = ['/health', '/metrics'];
 const VALID_REQUEST_ID = /^[A-Za-z0-9_-]{1,64}$/;
 
 /**
@@ -13,7 +15,7 @@ export function loggingOptions(level: string): Params {
     pinoHttp: {
       level,
       genReqId: assignRequestId,
-      autoLogging: { ignore: (req: IncomingMessage) => req.url === '/health' },
+      autoLogging: { ignore: (req: IncomingMessage) => UNLOGGED_PATHS.includes(req.url ?? '') },
       serializers: {
         req: (req: { id: string; method: string; url: string }) => ({
           id: req.id,
