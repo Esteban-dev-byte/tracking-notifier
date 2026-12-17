@@ -1,0 +1,64 @@
+import { DynamicModule, Module, OnApplicationShutdown } from '@nestjs/common';
+import { LoggerModule } from 'nestjs-pino';
+import { Pool } from 'pg';
+import { ConfigureWebhook } from './application/use-cases/configure-webhook';
+import { GetShipmentHistory } from './application/use-cases/get-shipment-history';
+import { ListNotifications } from './application/use-cases/list-notifications';
+import { RegisterEvent } from './application/use-cases/register-event';
+import { AppConfig } from './infrastructure/config/app-config';
+import { loggingOptions } from './infrastructure/config/logging';
+import { HealthController } from './infrastructure/http/health.controller';
+import { NotificationsController } from './infrastructure/http/notifications.controller';
+import { ShipmentsController } from './infrastructure/http/shipments.controller';
+import { PostgresEventRepository } from './infrastructure/postgres/postgres-event.repository';
+import { PostgresNotificationReader } from './infrastructure/postgres/postgres-notification-reader';
+import { PostgresShipmentRepository } from './infrastructure/postgres/postgres-shipment.repository';
+import { PostgresUnitOfWork } from './infrastructure/postgres/postgres-unit-of-work';
+import { PostgresWebhookRepository } from './infrastructure/postgres/postgres-webhook.repository';
+import { DerivedWebhookSecrets } from './infrastructure/webhook/signature';
+
+/** Composition root: the only place that connects ports to their adapters. */
+@Module({})
+export class AppModule implements OnApplicationShutdown {
+  constructor(private readonly pool: Pool) {}
+
+  static create(config: AppConfig, pool: Pool): DynamicModule {
+    const secrets = new DerivedWebhookSecrets(config.signingKey);
+
+    return {
+      module: AppModule,
+      imports: [LoggerModule.forRoot(loggingOptions(config.logLevel))],
+      controllers: [ShipmentsController, NotificationsController, HealthController],
+      providers: [
+        { provide: Pool, useValue: pool },
+        {
+          provide: RegisterEvent,
+          useValue: new RegisterEvent(new PostgresUnitOfWork(pool), { now: () => new Date() }),
+        },
+        {
+          provide: GetShipmentHistory,
+          useValue: new GetShipmentHistory(
+            new PostgresShipmentRepository(pool),
+            new PostgresEventRepository(pool),
+          ),
+        },
+        {
+          provide: ConfigureWebhook,
+          useValue: new ConfigureWebhook(
+            new PostgresWebhookRepository(pool),
+            secrets,
+            config.allowPrivateWebhooks,
+          ),
+        },
+        {
+          provide: ListNotifications,
+          useValue: new ListNotifications(new PostgresNotificationReader(pool)),
+        },
+      ],
+    };
+  }
+
+  async onApplicationShutdown(): Promise<void> {
+    await this.pool.end();
+  }
+}
